@@ -12,6 +12,7 @@ use std::{
 use wayland_backend::server::ClientId;
 
 use crate::{
+    input::gestures::RubberBand,
     shell::{
         element::CosmicStack, focus::FocusTarget, grabs::fullscreen_items,
         layout::tiling::PlaceholderType,
@@ -316,8 +317,17 @@ pub enum WorkspaceDelta {
         spring: Spring,
         forward: bool,
     },
-    // InvalidGesture(f64), TODO
-    // InvalidGestureEnd(Instant, Spring), TODO
+    /// Swipe against the end of the workspace strip; the active workspace is
+    /// displaced by `percentage` of the output size with nothing sliding in.
+    InvalidGesture {
+        percentage: f64,
+        forward: bool,
+    },
+    InvalidGestureEnd {
+        start: Instant,
+        spring: Spring,
+        forward: bool,
+    },
 }
 
 impl WorkspaceDelta {
@@ -343,6 +353,21 @@ impl WorkspaceDelta {
         }
     }
 
+    pub fn new_invalid_gesture_end(percentage: f64, forward: bool, spring: &SpringConfig) -> Self {
+        let params: SpringParams =
+            SpringParams::new(spring.damping_ratio, spring.stiffness, spring.epsilon);
+        WorkspaceDelta::InvalidGestureEnd {
+            start: Instant::now(),
+            forward,
+            spring: Spring {
+                from: percentage,
+                to: 0.0,
+                initial_velocity: 0.0,
+                params,
+            },
+        }
+    }
+
     pub fn new_shortcut() -> Self {
         WorkspaceDelta::Shortcut(Instant::now())
     }
@@ -350,7 +375,9 @@ impl WorkspaceDelta {
     pub fn is_animating(&self) -> bool {
         matches!(
             self,
-            WorkspaceDelta::Shortcut(_) | WorkspaceDelta::GestureEnd { .. }
+            WorkspaceDelta::Shortcut(_)
+                | WorkspaceDelta::GestureEnd { .. }
+                | WorkspaceDelta::InvalidGestureEnd { .. }
         )
     }
 }
@@ -561,17 +588,111 @@ impl WorkspaceSet {
         Err(InvalidWorkspaceIndex)
     }
 
-    fn update_workspace_delta(&mut self, delta: f64, forward: bool, swipe_distance: f64) {
-        let easing = delta.clamp(0.0, swipe_distance).abs() / swipe_distance;
-        if let Some((idx, _)) = self.previously_active {
-            self.previously_active = Some((
+    fn update_workspace_delta(&mut self, delta: f64, forward: bool, gestures: &GestureConfig) {
+        let swipe_distance = gestures.workspace_swipe_distance;
+        match self.previously_active {
+            Some((
                 idx,
+                WorkspaceDelta::Shortcut(_)
+                | WorkspaceDelta::Gesture { .. }
+                | WorkspaceDelta::GestureEnd { .. },
+            )) => {
+                let easing = delta.clamp(0.0, swipe_distance).abs() / swipe_distance;
+                self.previously_active = Some((
+                    idx,
+                    WorkspaceDelta::Gesture {
+                        percentage: easing,
+                        forward,
+                    },
+                ));
+            }
+            // No transition target: the swipe ran against the end of the
+            // workspace strip. Displace the active workspace against a
+            // rubber band instead of dropping the gesture.
+            Some((
+                _,
+                WorkspaceDelta::InvalidGesture { .. } | WorkspaceDelta::InvalidGestureEnd { .. },
+            ))
+            | None => {
+                let bounce = &gestures.workspace_swipe_edge_bounce;
+                if bounce.enabled {
+                    let band = RubberBand {
+                        stiffness: bounce.stiffness,
+                        limit: bounce.limit,
+                    };
+                    let overshoot = delta.max(0.0) / swipe_distance;
+                    self.previously_active = Some((
+                        self.active,
+                        WorkspaceDelta::InvalidGesture {
+                            percentage: band.band(overshoot),
+                            forward,
+                        },
+                    ));
+                }
+            }
+        }
+    }
+
+    fn end_workspace_swipe(
+        &mut self,
+        velocity: f64,
+        gestures: &GestureConfig,
+        workspace_state: &mut WorkspaceUpdateGuard<'_, State>,
+    ) -> Result<(), InvalidWorkspaceIndex> {
+        match self.previously_active {
+            Some((
+                _,
                 WorkspaceDelta::Gesture {
-                    percentage: easing,
+                    percentage: delta,
                     forward,
                 },
-            ));
+            )) => {
+                if (velocity > 0.0
+                    && velocity.abs() >= gestures.workspace_swipe_velocity_threshold)
+                    || (velocity.abs() < gestures.workspace_swipe_velocity_threshold
+                        && delta.abs() > gestures.workspace_swipe_position_threshold)
+                {
+                    self.activate(
+                        self.active,
+                        WorkspaceDelta::new_gesture_end(
+                            delta.abs(),
+                            velocity.abs(),
+                            forward,
+                            &gestures.workspace_swipe_spring,
+                        ),
+                        workspace_state,
+                    )?;
+                } else {
+                    self.activate_previous(
+                        WorkspaceDelta::new_gesture_end(
+                            1.0 - delta.abs(),
+                            velocity.abs(),
+                            !forward,
+                            &gestures.workspace_swipe_spring,
+                        ),
+                        workspace_state,
+                    )?;
+                }
+            }
+            Some((
+                idx,
+                WorkspaceDelta::InvalidGesture {
+                    percentage,
+                    forward,
+                },
+            )) => {
+                self.previously_active = Some((
+                    idx,
+                    WorkspaceDelta::new_invalid_gesture_end(
+                        percentage,
+                        forward,
+                        &gestures.workspace_swipe_spring,
+                    ),
+                ));
+            }
+            _ => {}
         }
+        Ok(())
     }
 
     fn set_output(&mut self, new_output: &Output, explicit: bool) {
@@ -596,7 +717,8 @@ impl WorkspaceSet {
                         self.previously_active = None;
                     }
                 }
-                WorkspaceDelta::GestureEnd { start, spring, .. } => {
+                WorkspaceDelta::GestureEnd { start, spring, .. }
+                | WorkspaceDelta::InvalidGestureEnd { start, spring, .. } => {
                     if Instant::now().duration_since(start).as_millis()
                         > spring.duration().as_millis()
                     {
@@ -1764,12 +1886,12 @@ impl Shell {
         match &mut self.workspaces.mode {
             WorkspaceMode::OutputBound => {
                 if let Some(set) = self.workspaces.sets.get_mut(output) {
-                    set.update_workspace_delta(delta, forward, gestures.workspace_swipe_distance);
+                    set.update_workspace_delta(delta, forward, gestures);
                 }
             }
             WorkspaceMode::Global => {
                 for set in self.workspaces.sets.values_mut() {
-                    set.update_workspace_delta(delta, forward, gestures.workspace_swipe_distance);
+                    set.update_workspace_delta(delta, forward, gestures);
                 }
             }
         }
@@ -1791,41 +1913,7 @@ impl Shell {
                     ) {
                         set.workspaces[set.active].tiling_layer.cleanup_drag();
                     }
-                    if let Some((
-                        _,
-                        WorkspaceDelta::Gesture {
-                            percentage: delta,
-                            forward,
-                        },
-                    )) = set.previously_active
-                    {
-                        if (velocity > 0.0
-                            && velocity.abs() >= gestures.workspace_swipe_velocity_threshold)
-                            || (velocity.abs() < gestures.workspace_swipe_velocity_threshold
-                                && delta.abs() > gestures.workspace_swipe_position_threshold)
-                        {
-                            set.activate(
-                                set.active,
-                                WorkspaceDelta::new_gesture_end(
-                                    delta.abs(),
-                                    velocity.abs(),
-                                    forward,
-                                    &gestures.workspace_swipe_spring,
-                                ),
-                                workspace_state,
-                            )?;
-                        } else {
-                            set.activate_previous(
-                                WorkspaceDelta::new_gesture_end(
-                                    1.0 - delta.abs(),
-                                    velocity.abs(),
-                                    !forward,
-                                    &gestures.workspace_swipe_spring,
-                                ),
-                                workspace_state,
-                            )?;
-                        }
-                    }
+                    set.end_workspace_swipe(velocity, gestures, workspace_state)?;
 
                     let output_geo = output.geometry();
                     Ok(
@@ -1838,41 +1926,7 @@ impl Shell {
             }
             WorkspaceMode::Global => {
                 for set in self.workspaces.sets.values_mut() {
-                    if let Some((
-                        _,
-                        WorkspaceDelta::Gesture {
-                            percentage: delta,
-                            forward,
-                        },
-                    )) = set.previously_active
-                    {
-                        if (velocity > 0.0
-                            && velocity.abs() >= gestures.workspace_swipe_velocity_threshold)
-                            || (velocity.abs() < gestures.workspace_swipe_velocity_threshold
-                                && delta.abs() > gestures.workspace_swipe_position_threshold)
-                        {
-                            set.activate(
-                                set.active,
-                                WorkspaceDelta::new_gesture_end(
-                                    delta.abs(),
-                                    velocity.abs(),
-                                    forward,
-                                    &gestures.workspace_swipe_spring,
-                                ),
-                                workspace_state,
-                            )?;
-                        } else {
-                            set.activate_previous(
-                                WorkspaceDelta::new_gesture_end(
-                                    1.0 - delta.abs(),
-                                    velocity.abs(),
-                                    !forward,
-                                    &gestures.workspace_swipe_spring,
-                                ),
-                                workspace_state,
-                            )?;
-                        }
-                    }
+                    set.end_workspace_swipe(velocity, gestures, workspace_state)?;
                 }
                 Err(InvalidWorkspaceIndex)
             }
