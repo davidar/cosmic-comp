@@ -153,7 +153,7 @@ fn render_input_order_internal<R: 'static>(
             };
             let has_fullscreen = workspace.get_fullscreen(seat).is_some();
 
-            let (forward, percentage) = match start {
+            let (forward, percentage, invalid) = match start {
                 WorkspaceDelta::Shortcut(st) => (
                     *previous_idx < current.1,
                     ease(
@@ -163,11 +163,12 @@ fn render_input_order_internal<R: 'static>(
                         Instant::now().duration_since(*st).as_millis() as f32
                             / ANIMATION_DURATION.as_millis() as f32,
                     ),
+                    false,
                 ),
                 WorkspaceDelta::Gesture {
                     percentage: prog,
                     forward,
-                } => (*forward, *prog as f32),
+                } => (*forward, *prog as f32, false),
                 WorkspaceDelta::GestureEnd {
                     start,
                     spring,
@@ -175,6 +176,20 @@ fn render_input_order_internal<R: 'static>(
                 } => (
                     *forward,
                     (spring.value_at(Instant::now().duration_since(*start)) as f32).clamp(0.0, 1.0),
+                    false,
+                ),
+                WorkspaceDelta::InvalidGesture {
+                    percentage: prog,
+                    forward,
+                } => (*forward, *prog as f32, true),
+                WorkspaceDelta::InvalidGestureEnd {
+                    start,
+                    spring,
+                    forward,
+                } => (
+                    *forward,
+                    (spring.value_at(Instant::now().duration_since(*start)) as f32).clamp(0.0, 1.0),
+                    true,
                 ),
             };
 
@@ -193,15 +208,21 @@ fn render_input_order_internal<R: 'static>(
                 }
             });
 
-            (
-                Some((previous, previous_idx, has_fullscreen, offset)),
-                Point::<i32, Logical>::from(match (layout, forward) {
-                    (WorkspaceLayout::Vertical, true) => (0, output_size.h + offset.y),
-                    (WorkspaceLayout::Vertical, false) => (0, -(output_size.h - offset.y)),
-                    (WorkspaceLayout::Horizontal, true) => (output_size.w + offset.x, 0),
-                    (WorkspaceLayout::Horizontal, false) => (-(output_size.w - offset.x), 0),
-                }),
-            )
+            if invalid {
+                // Bounce against the end of the workspace strip: the active
+                // workspace itself is displaced and nothing slides in behind it.
+                (None, offset)
+            } else {
+                (
+                    Some((previous, previous_idx, has_fullscreen, offset)),
+                    Point::<i32, Logical>::from(match (layout, forward) {
+                        (WorkspaceLayout::Vertical, true) => (0, output_size.h + offset.y),
+                        (WorkspaceLayout::Vertical, false) => (0, -(output_size.h - offset.y)),
+                        (WorkspaceLayout::Horizontal, true) => (output_size.w + offset.x, 0),
+                        (WorkspaceLayout::Horizontal, false) => (-(output_size.w - offset.x), 0),
+                    }),
+                )
+            }
         }
         None => (None, Point::default()),
     };

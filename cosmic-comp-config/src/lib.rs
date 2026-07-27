@@ -89,6 +89,9 @@ pub struct GestureConfig {
     /// Spring used to settle the workspace transition after release.
     #[serde(default)]
     pub workspace_swipe_spring: SpringConfig,
+    /// Rubber-band bounce when swiping past the first or last workspace.
+    #[serde(default)]
+    pub workspace_swipe_edge_bounce: EdgeBounceConfig,
 }
 
 fn default_workspace_swipe_fingers() -> Vec<u32> {
@@ -120,6 +123,28 @@ impl Default for GestureConfig {
             workspace_swipe_velocity_threshold: default_workspace_swipe_velocity_threshold(),
             workspace_swipe_history_ms: default_workspace_swipe_history_ms(),
             workspace_swipe_spring: SpringConfig::default(),
+            workspace_swipe_edge_bounce: EdgeBounceConfig::default(),
+        }
+    }
+}
+
+/// Rubber-band resistance when a swipe runs against the end of the
+/// workspace strip (only reachable when workspace_wraparound is off).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+pub struct EdgeBounceConfig {
+    pub enabled: bool,
+    /// How quickly the resistance builds up; higher values feel stiffer.
+    pub stiffness: f64,
+    /// Maximum displacement as a fraction of the output size.
+    pub limit: f64,
+}
+
+impl Default for EdgeBounceConfig {
+    fn default() -> Self {
+        EdgeBounceConfig {
+            enabled: true,
+            stiffness: 0.15,
+            limit: 0.05,
         }
     }
 }
