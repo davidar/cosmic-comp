@@ -1029,7 +1029,16 @@ impl State {
                         .workspace_swipe_fingers
                         .contains(&event.fingers());
                     if workspace_swipe && !workspace_overview_is_open(&seat.active_output()) {
-                        self.common.gesture_state = Some(GestureState::new(event.fingers()));
+                        self.common.gesture_state = Some(GestureState::new(
+                            event.fingers(),
+                            Duration::from_millis(
+                                self.common
+                                    .config
+                                    .cosmic_conf
+                                    .gestures
+                                    .workspace_swipe_history_ms,
+                            ),
+                        ));
                     } else {
                         let serial = SERIAL_COUNTER.next_serial();
                         let pointer = seat.get_pointer().unwrap();
@@ -1124,6 +1133,7 @@ impl State {
                                     &seat.active_output(),
                                     gesture_state.delta,
                                     matches!(x, SwipeAction::NextWorkspace),
+                                    &self.common.config.cosmic_conf.gestures,
                                 )
                             }
                             _ => {}
@@ -1169,6 +1179,7 @@ impl State {
                                 let _ = self.common.shell.write().end_workspace_swipe(
                                     &seat.active_output(),
                                     norm_velocity,
+                                    &self.common.config.cosmic_conf.gestures,
                                     &mut self.common.workspace_state.update(),
                                 );
                             }

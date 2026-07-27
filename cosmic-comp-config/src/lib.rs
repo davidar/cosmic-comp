@@ -66,17 +66,81 @@ impl Default for AppearanceConfig {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct GestureConfig {
     /// Finger counts for which a touchpad swipe switches workspaces.
     /// Swipes with other finger counts are forwarded to applications.
+    #[serde(default = "default_workspace_swipe_fingers")]
     pub workspace_swipe_fingers: Vec<u32>,
+    /// Finger travel in pixels for a full workspace transition.
+    #[serde(default = "default_workspace_swipe_distance")]
+    pub workspace_swipe_distance: f64,
+    /// Fraction of the transition beyond which releasing commits the
+    /// switch instead of snapping back to the previous workspace.
+    #[serde(default = "default_workspace_swipe_position_threshold")]
+    pub workspace_swipe_position_threshold: f64,
+    /// Release velocity (in output sizes per second) above which a swipe
+    /// commits regardless of the distance travelled.
+    #[serde(default = "default_workspace_swipe_velocity_threshold")]
+    pub workspace_swipe_velocity_threshold: f64,
+    /// Time window in milliseconds over which release velocity is measured.
+    #[serde(default = "default_workspace_swipe_history_ms")]
+    pub workspace_swipe_history_ms: u64,
+    /// Spring used to settle the workspace transition after release.
+    #[serde(default)]
+    pub workspace_swipe_spring: SpringConfig,
+}
+
+fn default_workspace_swipe_fingers() -> Vec<u32> {
+    vec![4]
+}
+
+fn default_workspace_swipe_distance() -> f64 {
+    150.0
+}
+
+fn default_workspace_swipe_position_threshold() -> f64 {
+    0.5
+}
+
+fn default_workspace_swipe_velocity_threshold() -> f64 {
+    0.02
+}
+
+fn default_workspace_swipe_history_ms() -> u64 {
+    150
 }
 
 impl Default for GestureConfig {
     fn default() -> Self {
         GestureConfig {
-            workspace_swipe_fingers: vec![4],
+            workspace_swipe_fingers: default_workspace_swipe_fingers(),
+            workspace_swipe_distance: default_workspace_swipe_distance(),
+            workspace_swipe_position_threshold: default_workspace_swipe_position_threshold(),
+            workspace_swipe_velocity_threshold: default_workspace_swipe_velocity_threshold(),
+            workspace_swipe_history_ms: default_workspace_swipe_history_ms(),
+            workspace_swipe_spring: SpringConfig::default(),
+        }
+    }
+}
+
+/// Parameters of a damped spring animation.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+pub struct SpringConfig {
+    /// Damping ratio; 1.0 is critically damped, below 1.0 overshoots.
+    pub damping_ratio: f64,
+    /// Spring stiffness; higher values settle faster.
+    pub stiffness: f64,
+    /// Threshold below which the animation is considered settled.
+    pub epsilon: f64,
+}
+
+impl Default for SpringConfig {
+    fn default() -> Self {
+        SpringConfig {
+            damping_ratio: 1.0,
+            stiffness: 1000.0,
+            epsilon: 0.0001,
         }
     }
 }
