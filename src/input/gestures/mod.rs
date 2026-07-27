@@ -3,7 +3,7 @@ use smithay::utils::{Logical, Point};
 use std::{collections::VecDeque, time::Duration};
 use tracing::trace;
 
-const HISTORY_LIMIT: Duration = Duration::from_millis(150);
+const DEFAULT_HISTORY_LIMIT: Duration = Duration::from_millis(150);
 const DECELERATION_TOUCHPAD: f64 = 0.997;
 
 #[derive(Debug, Clone, Copy)]
@@ -26,16 +26,19 @@ pub struct GestureState {
     pub delta: f64,
     // Delta tracking inspired by Niri (GPL-3.0) https://github.com/YaLTeR/niri/tree/v0.1.3
     pub history: VecDeque<SwipeEvent>,
+    /// Time window over which velocity is measured; fixed at gesture begin.
+    pub history_limit: Duration,
 }
 
 impl GestureState {
-    pub fn new(fingers: u32) -> Self {
+    pub fn new(fingers: u32, history_limit: Duration) -> Self {
         GestureState {
             fingers,
             direction: None,
             action: None,
             delta: 0.0,
             history: VecDeque::new(),
+            history_limit,
         }
     }
 
@@ -116,7 +119,7 @@ impl GestureState {
         };
 
         while let Some(first) = self.history.front() {
-            if timestamp <= first.timestamp + HISTORY_LIMIT {
+            if timestamp <= first.timestamp + self.history_limit {
                 break;
             }
 
@@ -127,7 +130,7 @@ impl GestureState {
 
 impl Default for GestureState {
     fn default() -> Self {
-        GestureState::new(0)
+        GestureState::new(0, DEFAULT_HISTORY_LIMIT)
     }
 }
 
