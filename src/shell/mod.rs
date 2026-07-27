@@ -26,7 +26,7 @@ use crate::{
     },
 };
 use cosmic_comp_config::{
-    AppearanceConfig, TileBehavior, ZoomConfig, ZoomMovement,
+    AppearanceConfig, GestureConfig, SpringConfig, TileBehavior, ZoomConfig, ZoomMovement,
     workspace::{PinnedWorkspace, WorkspaceLayout, WorkspaceMode},
 };
 use cosmic_config::ConfigSet;
@@ -125,9 +125,6 @@ use self::{
 };
 
 const ANIMATION_DURATION: Duration = Duration::from_millis(200);
-const GESTURE_MAX_LENGTH: f64 = 150.0;
-const GESTURE_POSITION_THRESHOLD: f64 = 0.5;
-const GESTURE_VELOCITY_THRESHOLD: f64 = 0.02;
 const MOVE_GRAB_Y_OFFSET: f64 = 16.;
 const ACTIVATION_TOKEN_EXPIRE_TIME: Duration = Duration::from_secs(5);
 
@@ -340,8 +337,9 @@ impl WorkspaceDelta {
         }
     }
 
-    pub fn new_gesture_end(delta: f64, velocity: f64, forward: bool) -> Self {
-        let params: SpringParams = SpringParams::new(1.0, 1000.0, 0.0001);
+    pub fn new_gesture_end(delta: f64, velocity: f64, forward: bool, spring: &SpringConfig) -> Self {
+        let params: SpringParams =
+            SpringParams::new(spring.damping_ratio, spring.stiffness, spring.epsilon);
         WorkspaceDelta::GestureEnd {
             start: Instant::now(),
             forward,
@@ -578,8 +576,8 @@ impl WorkspaceSet {
         Err(InvalidWorkspaceIndex)
     }
 
-    fn update_workspace_delta(&mut self, delta: f64, forward: bool) {
-        let easing = delta.clamp(0.0, GESTURE_MAX_LENGTH).abs() / GESTURE_MAX_LENGTH;
+    fn update_workspace_delta(&mut self, delta: f64, forward: bool, swipe_distance: f64) {
+        let easing = delta.clamp(0.0, swipe_distance).abs() / swipe_distance;
         if let Some((idx, _)) = self.previously_active {
             self.previously_active = Some((
                 idx,
@@ -1795,16 +1793,22 @@ impl Shell {
         }
     }
 
-    pub fn update_workspace_delta(&mut self, output: &Output, delta: f64, forward: bool) {
+    pub fn update_workspace_delta(
+        &mut self,
+        output: &Output,
+        delta: f64,
+        forward: bool,
+        gestures: &GestureConfig,
+    ) {
         match &mut self.workspaces.mode {
             WorkspaceMode::OutputBound => {
                 if let Some(set) = self.workspaces.sets.get_mut(output) {
-                    set.update_workspace_delta(delta, forward);
+                    set.update_workspace_delta(delta, forward, gestures.workspace_swipe_distance);
                 }
             }
             WorkspaceMode::Global => {
                 for set in self.workspaces.sets.values_mut() {
-                    set.update_workspace_delta(delta, forward);
+                    set.update_workspace_delta(delta, forward, gestures.workspace_swipe_distance);
                 }
             }
         }
@@ -1814,6 +1818,7 @@ impl Shell {
         &mut self,
         output: &Output,
         velocity: f64,
+        gestures: &GestureConfig,
         workspace_state: &mut WorkspaceUpdateGuard<'_, State>,
     ) -> Result<Point<i32, Global>, InvalidWorkspaceIndex> {
         match &mut self.workspaces.mode {
@@ -1833,9 +1838,10 @@ impl Shell {
                         },
                     )) = set.previously_active
                     {
-                        if (velocity > 0.0 && velocity.abs() >= GESTURE_VELOCITY_THRESHOLD)
-                            || (velocity.abs() < GESTURE_VELOCITY_THRESHOLD
-                                && delta.abs() > GESTURE_POSITION_THRESHOLD)
+                        if (velocity > 0.0
+                            && velocity.abs() >= gestures.workspace_swipe_velocity_threshold)
+                            || (velocity.abs() < gestures.workspace_swipe_velocity_threshold
+                                && delta.abs() > gestures.workspace_swipe_position_threshold)
                         {
                             set.activate(
                                 set.active,
@@ -1843,6 +1849,7 @@ impl Shell {
                                     delta.abs(),
                                     velocity.abs(),
                                     forward,
+                                    &gestures.workspace_swipe_spring,
                                 ),
                                 workspace_state,
                             )?;
@@ -1852,6 +1859,7 @@ impl Shell {
                                     1.0 - delta.abs(),
                                     velocity.abs(),
                                     !forward,
+                                    &gestures.workspace_swipe_spring,
                                 ),
                                 workspace_state,
                             )?;
@@ -1877,9 +1885,10 @@ impl Shell {
                         },
                     )) = set.previously_active
                     {
-                        if (velocity > 0.0 && velocity.abs() >= GESTURE_VELOCITY_THRESHOLD)
-                            || (velocity.abs() < GESTURE_VELOCITY_THRESHOLD
-                                && delta.abs() > GESTURE_POSITION_THRESHOLD)
+                        if (velocity > 0.0
+                            && velocity.abs() >= gestures.workspace_swipe_velocity_threshold)
+                            || (velocity.abs() < gestures.workspace_swipe_velocity_threshold
+                                && delta.abs() > gestures.workspace_swipe_position_threshold)
                         {
                             set.activate(
                                 set.active,
@@ -1887,6 +1896,7 @@ impl Shell {
                                     delta.abs(),
                                     velocity.abs(),
                                     forward,
+                                    &gestures.workspace_swipe_spring,
                                 ),
                                 workspace_state,
                             )?;
@@ -1896,6 +1906,7 @@ impl Shell {
                                     1.0 - delta.abs(),
                                     velocity.abs(),
                                     !forward,
+                                    &gestures.workspace_swipe_spring,
                                 ),
                                 workspace_state,
                             )?;
