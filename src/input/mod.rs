@@ -1118,7 +1118,14 @@ impl State {
                     .cloned();
                 if let Some(seat) = maybe_seat {
                     self.common.idle_notifier_state.notify_activity(&seat);
-                    if event.fingers() >= 3 && !workspace_overview_is_open(&seat.active_output()) {
+                    let workspace_swipe = self
+                        .common
+                        .config
+                        .cosmic_conf
+                        .gestures
+                        .workspace_swipe_fingers
+                        .contains(&event.fingers());
+                    if workspace_swipe && !workspace_overview_is_open(&seat.active_output()) {
                         self.common.gesture_state = Some(GestureState::new(event.fingers()));
                     } else {
                         let serial = SERIAL_COUNTER.next_serial();
@@ -1159,8 +1166,10 @@ impl State {
                             {
                                 natural_scroll = natural;
                             }
-                            activate_action = match gesture_state.fingers {
-                                3 | 4 => {
+                            // Any captured swipe is a workspace gesture; capture
+                            // is gated on `gestures.workspace_swipe_fingers` in
+                            // the GestureSwipeBegin handler.
+                            activate_action = {
                                     if self.common.config.cosmic_conf.workspaces.workspace_layout
                                         == WorkspaceLayout::Horizontal
                                     {
@@ -1200,8 +1209,6 @@ impl State {
                                             _ => None, // TODO: Other actions
                                         }
                                     }
-                                }
-                                _ => None,
                             };
 
                             gesture_state.action = activate_action;

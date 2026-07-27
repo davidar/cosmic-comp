@@ -46,7 +46,8 @@ mod types;
 use cosmic::config::CosmicTk;
 pub use cosmic_comp_config::EdidProduct;
 use cosmic_comp_config::{
-    ActivationPolicy, AppearanceConfig, CosmicCompConfig, KeyboardConfig, TileBehavior, XkbConfig,
+    ActivationPolicy, AppearanceConfig, CosmicCompConfig, GestureConfig, KeyboardConfig,
+    TileBehavior, XkbConfig,
     XwaylandDescaling, XwaylandEavesdropping, ZoomConfig,
     input::{DeviceState as InputDeviceState, InputConfig, TouchpadOverride},
     output::comp::{
@@ -866,6 +867,10 @@ fn config_changed(config: cosmic_config::Config, keys: Vec<String>, state: &mut 
                 let value = get_config::<TouchpadOverride>(&config, "input_touchpad_override");
                 state.common.config.cosmic_conf.input_touchpad_override = value;
                 update_input(state)
+            }
+            "gestures" => {
+                let value = get_config::<GestureConfig>(&config, "gestures");
+                state.common.config.cosmic_conf.gestures = value;
             }
             "input_devices" => {
                 let value = get_config::<HashMap<String, InputConfig>>(&config, "input_devices");
