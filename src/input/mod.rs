@@ -1160,8 +1160,7 @@ impl State {
                                 natural_scroll = natural;
                             }
                             activate_action = match gesture_state.fingers {
-                                3 => None, // TODO: 3 finger gestures
-                                4 => {
+                                3 | 4 => {
                                     if self.common.config.cosmic_conf.workspaces.workspace_layout
                                         == WorkspaceLayout::Horizontal
                                     {
