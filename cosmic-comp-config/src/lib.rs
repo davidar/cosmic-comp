@@ -74,6 +74,21 @@ pub enum DecorationPreference {
     ServerSide,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct GestureConfig {
+    /// Finger counts for which a touchpad swipe switches workspaces.
+    /// Swipes with other finger counts are forwarded to applications.
+    pub workspace_swipe_fingers: Vec<u32>,
+}
+
+impl Default for GestureConfig {
+    fn default() -> Self {
+        GestureConfig {
+            workspace_swipe_fingers: vec![4],
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, CosmicConfigEntry)]
 #[version = 1]
 pub struct CosmicCompConfig {
@@ -83,6 +98,7 @@ pub struct CosmicCompConfig {
     pub input_touchpad: input::InputConfig,
     pub input_touchpad_override: TouchpadOverride,
     pub input_devices: HashMap<String, input::InputConfig>,
+    pub gestures: GestureConfig,
     pub xkb_config: XkbConfig,
     pub keyboard_config: KeyboardConfig,
     /// Autotiling enabled
@@ -136,6 +152,7 @@ impl Default for CosmicCompConfig {
             },
             input_touchpad_override: Default::default(),
             input_devices: Default::default(),
+            gestures: Default::default(),
             xkb_config: Default::default(),
             keyboard_config: Default::default(),
             autotile: Default::default(),
