@@ -179,7 +179,10 @@ pub fn init_backend(
             break;
         }
 
-        info!(
+        // warn, not info: release builds filter the cosmic_comp target to warn
+        // (logger/mod.rs), and a session that only came up because of these
+        // retries should leave a trace in the journal
+        warn!(
             "No drm device available yet, retrying in {:?}",
             DEVICE_BUSY_RETRY_INTERVAL
         );
