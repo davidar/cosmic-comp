@@ -59,7 +59,7 @@ jiff = "0.2"
 tiny-skia = "0.11"
 tracing = { version = "0.1.44", features = [
     "max_level_debug",
-    "release_max_level_info",
+    "release_max_level_trace",
 ] }
 tracing-journald = "0.3.2"
 tracing-subscriber = { version = "0.3.22", features = [
@@ -145,4 +145,4 @@ lto = "fat"
 cosmic-protocols = { git = "https://github.com/pop-os//cosmic-protocols", branch = "main" }
 
 [patch.crates-io]
-smithay = { git = "https://github.com/smithay/smithay.git", rev = "5fb12b8" }
+smithay = { git = "https://github.com/davidar/smithay.git", branch = "topaz-drm-master-1.6.0" }
